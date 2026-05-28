@@ -1,0 +1,50 @@
+graph TD
+    Start[["Script Start"]] --> RefreshInit["refreshStatus(enforcePolicy, 'init')"]
+    RefreshInit --> GetStatus["Shelly.GetStatus"]
+    GetStatus --> ParseStatus["parseStatus(res)"]
+    ParseStatus --> EnforceInit["enforcePolicy()"]
+
+    %% Schedule API
+    Schedule[["Schedule: setTarget('open'/'close')"]] --> SetTarget["setTarget(t)"]
+    SetTarget --> ValidCheck{"t = 'open' or 'close'?"}
+    ValidCheck -- No --> Ignore["log: ignored"]
+    ValidCheck -- Yes --> WriteTarget["state.target = t"]
+    WriteTarget --> RefreshTarget["refreshStatus(enforcePolicy)"]
+    RefreshTarget --> GetStatus
+
+    %% Door Event
+    DoorEvent[["Door Sensor Event"]] --> StatusHandler["statusHandler(e)"]
+    StatusHandler --> Debounce{"Debounce OK?"}
+    Debounce -- No --> IgnoreEv["log: debounced"]
+    Debounce -- Yes --> UpdateDoor["state.doorOpen = value"]
+    UpdateDoor --> Enforce["enforcePolicy()"]
+
+    %% Cover Event
+    CoverEvent[["Cover State Event"]] --> StatusHandler
+    StatusHandler --> UpdateCover["state.coverState = state"]
+
+    %% enforcePolicy logic
+    EnforceInit --> PolicyLogic
+    Enforce --> PolicyLogic
+
+    PolicyLogic{"state.doorOpen?"}
+    PolicyLogic -- "true (open)" --> Veto["VETO: doOpen()"]
+    PolicyLogic -- "false (closed)" --> TargetSwitch{"state.target?"}
+
+    TargetSwitch -- "'open'" --> DoOpen["doOpen()"]
+    TargetSwitch -- "'close'" --> DoClose["doClose()"]
+    TargetSwitch -- "null/other" --> Nothing["Do nothing"]
+
+    %% doOpen / doClose guards
+    DoOpen --> AlreadyOpen{"already open/opening?"}
+    Veto --> AlreadyOpen
+    AlreadyOpen -- Yes --> Skip1["Skip"]
+    AlreadyOpen -- No --> SameCmd1{"lastCmd = 'open'?"}
+    SameCmd1 -- Yes --> Block1["Blocked"]
+    SameCmd1 -- No --> CoverOpen["Shelly Cover.Open"]
+
+    DoClose --> AlreadyClosed{"already closed/closing?"}
+    AlreadyClosed -- Yes --> Skip2["Skip"]
+    AlreadyClosed -- No --> SameCmd2{"lastCmd = 'close'?"}
+    SameCmd2 -- Yes --> Block2["Blocked"]
+    SameCmd2 -- No --> CoverClose["Shelly Cover.Close"]
